@@ -1,0 +1,21 @@
+[package]
+name = "keybindatlas"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.89"
+license = "GPL-3.0-only"
+description = "Consent-driven keyboard shortcut profiles for Linux desktops"
+
+[dependencies]
+anyhow = "1.0"
+clap = { version = "4.6", features = ["derive"] }
+futures-util = "0.3"
+libc = "0.2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tempfile = "3"
+tokio = { version = "1", features = ["macros", "rt", "process", "signal", "time"] }
+uuid = { version = "1", features = ["v4"] }
+x11rb = { version = "0.14", features = ["xkb"] }
+xkeysym = "0.2"
+zbus = { version = "5.17", default-features = false, features = ["tokio"] }

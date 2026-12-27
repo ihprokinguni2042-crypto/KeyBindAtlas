@@ -383,12 +383,12 @@ async fn gnome() -> DesktopData {
     );
     let readable =
         sources.is_some() || shell_keys.is_some() || media_keys.is_some() || mutter_keys.is_some();
+    let sources = sources.as_deref().map(quoted_values).unwrap_or_default();
     let configured_input_sources = sources
-        .as_deref()
-        .map(quoted_values)
-        .unwrap_or_default()
-        .chunks_exact(2)
-        .map(|pair| format!("{}:{}", pair[0], pair[1]))
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .map(|[kind, code]| format!("{kind}:{code}"))
         .collect::<Vec<_>>();
     let layout = (configured_input_sources.len() == 1).then(|| configured_input_sources[0].clone());
     let shortcuts = [shell_keys, media_keys, mutter_keys]
@@ -422,12 +422,9 @@ async fn kde_layout(connection: &Connection) -> Option<String> {
     )
     .await
     .ok()?;
-    let (index, layouts): (
-        zbus::Result<u32>,
-        zbus::Result<Vec<(String, String, String)>>,
-    ) = tokio::join!(
-        proxy.call("getLayout", &()),
-        proxy.call("getLayoutsList", &())
+    let (index, layouts) = tokio::join!(
+        proxy.call::<_, _, u32>("getLayout", &()),
+        proxy.call::<_, _, Vec<(String, String, String)>>("getLayoutsList", &())
     );
     let layout = layouts.ok()?.into_iter().nth(index.ok()? as usize)?;
     [layout.2, layout.1, layout.0]

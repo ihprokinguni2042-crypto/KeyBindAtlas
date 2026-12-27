@@ -21,7 +21,7 @@ cmake --build build --parallel 2
 
 ## Verification
 
-Both desktop CTest targets passed. The Qt suite reported seven passes and no skips, including a real CLI round trip in a temporary profile. See the Actions run for the complete Rust and portal suite on this revision.
+Nine Rust tests passed, including a private D-Bus portal session. Both desktop CTest targets passed. The Qt suite reported seven passes and no skips, including a real CLI round trip in a temporary profile.
 
 Coverage includes profile, validation, action and conflict tests, an isolated portal session and Qt editor tests. See the desktop matrix for live session constraints.
 

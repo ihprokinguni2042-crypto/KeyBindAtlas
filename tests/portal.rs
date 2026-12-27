@@ -90,7 +90,7 @@ struct MockPortal {
 
 #[zbus::interface(name = "org.freedesktop.portal.GlobalShortcuts")]
 impl MockPortal {
-    #[zbus(property)]
+    #[zbus(property, name = "version")]
     fn version(&self) -> u32 {
         2
     }

@@ -10,15 +10,14 @@ use serde_json::Value as Json;
 use tempfile::TempDir;
 use tokio::time::{sleep, timeout};
 use zbus::message::Header;
-use zbus::zvariant::{OwnedObjectPath, OwnedValue, Value};
-use zbus::{Connection, connection::Builder, fdo};
+use zbus::{Connection, OwnedObjectPath, OwnedVariant, Variant, connection::Builder, fdo};
 
 const PORTAL: &str = "org.freedesktop.portal.Desktop";
 const PATH: &str = "/org/freedesktop/portal/desktop";
 const SHORTCUTS: &str = "org.freedesktop.portal.GlobalShortcuts";
 const REQUEST: &str = "org.freedesktop.portal.Request";
 
-type Properties = HashMap<String, OwnedValue>;
+type Properties = HashMap<String, OwnedVariant>;
 type ShortcutList = Vec<(String, Properties)>;
 
 struct PrivateBus {
@@ -85,14 +84,19 @@ struct Bound {
 
 struct MockPortal {
     accept: Arc<AtomicBool>,
+    available: Arc<AtomicBool>,
     bound: Arc<Mutex<Option<Bound>>>,
 }
 
 #[zbus::interface(name = "org.freedesktop.portal.GlobalShortcuts")]
 impl MockPortal {
     #[zbus(property, name = "version")]
-    fn version(&self) -> u32 {
-        2
+    fn version(&self) -> fdo::Result<u32> {
+        if self.available.load(Ordering::Relaxed) {
+            Ok(2)
+        } else {
+            Err(fdo::Error::UnknownProperty("version".into()))
+        }
     }
 
     async fn create_session(
@@ -104,7 +108,7 @@ impl MockPortal {
         let sender = header.sender().unwrap();
         let handle = handle_path("request", sender.as_str(), &options, "handle_token");
         let session = handle_path("session", sender.as_str(), &options, "session_handle_token");
-        let data = HashMap::from([("session_handle", Value::new(session.to_string()))]);
+        let data = HashMap::from([("session_handle", Variant::new(session.to_string()))]);
         connection
             .emit_signal(
                 Some(sender.as_str()),
@@ -143,9 +147,9 @@ impl MockPortal {
         let result = if self.accept.load(Ordering::Relaxed) {
             let response = vec![(
                 id.clone(),
-                HashMap::from([("trigger_description", Value::new("Ctrl+Alt+K"))]),
+                HashMap::from([("trigger_description", Variant::new("Ctrl+Alt+K"))]),
             )];
-            let data = HashMap::from([("shortcuts", Value::new(response))]);
+            let data = HashMap::from([("shortcuts", Variant::new(response))]);
             connection
                 .emit_signal(
                     Some(sender.as_str()),
@@ -217,18 +221,17 @@ async fn approved_wayland_portal_signals_dispatch_only_their_own_session_and_sto
     };
     let bound = Arc::new(Mutex::new(None));
     let accept = Arc::new(AtomicBool::new(true));
+    let available = Arc::new(AtomicBool::new(true));
     let service = Builder::address(bus.address.as_str())
-        .unwrap()
         .name(PORTAL)
-        .unwrap()
         .serve_at(
             PATH,
             MockPortal {
                 accept: accept.clone(),
+                available: available.clone(),
                 bound: bound.clone(),
             },
         )
-        .unwrap()
         .build()
         .await
         .unwrap();
@@ -254,19 +257,7 @@ async fn approved_wayland_portal_signals_dispatch_only_their_own_session_and_sto
         String::from_utf8_lossy(&bind.stderr)
     );
     // Keep the mock service polling its current-thread runtime while the CLI makes its D-Bus call.
-    let mut status_command = bus.cli(path);
-    status_command.arg("status");
-    let status = tokio::task::spawn_blocking(move || status_command.output())
-        .await
-        .unwrap()
-        .unwrap();
-    assert!(
-        status.status.success(),
-        "{}",
-        String::from_utf8_lossy(&status.stderr)
-    );
-    let status: Json = serde_json::from_slice(&status.stdout).unwrap();
-    assert_eq!(status["global"], "approval_required");
+    assert_eq!(global_support(&bus, path).await, "approval_required");
     let mut listener = bus
         .cli(path)
         .args(["listen", "--confirm"])
@@ -306,4 +297,23 @@ async fn approved_wayland_portal_signals_dispatch_only_their_own_session_and_sto
     let result = rejected.wait_with_output().unwrap();
     assert!(!result.status.success());
     assert!(String::from_utf8_lossy(&result.stderr).contains("approval was canceled"));
+
+    available.store(false, Ordering::Relaxed);
+    assert_eq!(global_support(&bus, path).await, "unsupported");
+}
+
+async fn global_support(bus: &PrivateBus, path: &Path) -> String {
+    let mut command = bus.cli(path);
+    command.arg("status");
+    let output = tokio::task::spawn_blocking(move || command.output())
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let status: Json = serde_json::from_slice(&output.stdout).unwrap();
+    status["global"].as_str().unwrap().to_owned()
 }

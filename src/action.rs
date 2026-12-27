@@ -7,7 +7,7 @@ use anyhow::{Context, Result, ensure};
 use serde::{Deserialize, Serialize};
 use tokio::process::Command;
 use tokio::time::timeout;
-use zbus::zvariant::Value;
+use zbus::Variant;
 
 use crate::desktop::bus;
 
@@ -150,7 +150,7 @@ async fn notify(name: &str) -> Result<()> {
                     .replace('<', "&lt;")
                     .replace('>', "&gt;"),
                 Vec::<&str>::new(),
-                HashMap::<&str, Value<'_>>::new(),
+                HashMap::<&str, Variant<'_>>::new(),
                 -1_i32,
             ),
         )

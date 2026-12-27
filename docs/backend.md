@@ -1,6 +1,8 @@
 # KeyBindAtlas backend
 
-The Linux CLI stores shortcut profiles locally, reports desktop capabilities, and runs reviewed actions. It builds with Rust 1.89 or later. Desktop-dependent features require the relevant session service, compositor socket, or X11 server. The GNOME adapter also uses `gsettings` when available.
+The Linux CLI stores shortcut profiles locally, reports desktop capabilities, and runs reviewed actions. It builds with Rust 1.89 or later.
+
+Desktop-dependent features require the relevant session service, compositor socket, or X11 server. The GNOME adapter also uses `gsettings` when available. The D-Bus adapter uses zbus 6.9.0 or later. [RUSTSEC-2026-0724](https://rustsec.org/advisories/RUSTSEC-2026-0724.html)
 
 ```sh
 cargo build --locked

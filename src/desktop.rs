@@ -10,7 +10,7 @@ use serde::Serialize;
 use serde_json::Value;
 use tokio::process::Command;
 use tokio::time::timeout;
-use zbus::Connection;
+use zbus::{Connection, OwnedObjectPath};
 
 use crate::portal;
 use crate::shortcut::Shortcut;
@@ -45,7 +45,7 @@ impl Session {
 }
 
 pub async fn bus() -> Result<Connection> {
-    let builder = zbus::connection::Builder::session()?.method_timeout(DBUS_TIMEOUT);
+    let builder = zbus::connection::Builder::session().method_timeout(DBUS_TIMEOUT);
     Ok(timeout(DBUS_TIMEOUT, builder.build())
         .await
         .context("Session bus connection timed out")??)
@@ -444,7 +444,7 @@ async fn kde_conflicts(
     )
     .await
     .ok()?;
-    let _: Vec<zbus::zvariant::OwnedObjectPath> = proxy.call("allComponents", &()).await.ok()?;
+    let _: Vec<OwnedObjectPath> = proxy.call("allComponents", &()).await.ok()?;
     let mut queries = stream::iter(keys)
         .map(|key| {
             let proxy = &proxy;

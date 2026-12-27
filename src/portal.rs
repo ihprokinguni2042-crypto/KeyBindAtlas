@@ -1,4 +1,5 @@
 use std::collections::{HashMap, HashSet};
+use std::num::NonZeroUsize;
 use std::time::Duration;
 
 use anyhow::{Context, Result, bail, ensure};
@@ -6,8 +7,10 @@ use futures_util::StreamExt;
 use tokio::time::timeout;
 use uuid::Uuid;
 use zbus::message::Type;
-use zbus::zvariant::{OwnedObjectPath, OwnedValue, Value};
-use zbus::{Connection, MatchRule, Message, MessageStream};
+use zbus::{
+    Connection, MatchRule, Message, MessageStream, ObjectPath, OwnedObjectPath, OwnedVariant,
+    Variant, fdo,
+};
 
 use crate::desktop::{Support, bus};
 use crate::runtime::Registration;
@@ -20,7 +23,7 @@ const SESSION: &str = "org.freedesktop.portal.Session";
 const METHOD_TIMEOUT: Duration = Duration::from_secs(4);
 const APPROVAL_TIMEOUT: Duration = Duration::from_secs(180);
 
-type Properties = HashMap<String, OwnedValue>;
+type Properties = HashMap<String, OwnedVariant>;
 type ShortcutList = Vec<(String, Properties)>;
 
 pub async fn availability() -> (Support, &'static str) {
@@ -40,7 +43,7 @@ pub async fn availability() -> (Support, &'static str) {
         Ok(reply) => {
             let version = reply
                 .body()
-                .deserialize::<OwnedValue>()
+                .deserialize::<OwnedVariant>()
                 .ok()
                 .and_then(|value| u32::try_from(value).ok());
             if version.is_some_and(|version| version >= 1) {
@@ -55,13 +58,13 @@ pub async fn availability() -> (Support, &'static str) {
                 )
             }
         }
-        Err(zbus::Error::MethodError(name, ..))
+        Err(zbus::Error::FDO(error))
             if matches!(
-                name.as_str(),
-                "org.freedesktop.DBus.Error.UnknownInterface"
-                    | "org.freedesktop.DBus.Error.UnknownMethod"
-                    | "org.freedesktop.DBus.Error.UnknownProperty"
-                    | "org.freedesktop.DBus.Error.InvalidArgs"
+                *error,
+                fdo::Error::UnknownInterface(_)
+                    | fdo::Error::UnknownMethod(_)
+                    | fdo::Error::UnknownProperty(_)
+                    | fdo::Error::InvalidArgs(_)
             ) =>
         {
             (
@@ -93,7 +96,7 @@ impl Portal {
     pub async fn open(registrations: &[Registration]) -> Result<Self> {
         let connection = timeout(
             METHOD_TIMEOUT,
-            zbus::connection::Builder::session()?
+            zbus::connection::Builder::session()
                 .method_timeout(METHOD_TIMEOUT)
                 .build(),
         )
@@ -101,8 +104,8 @@ impl Portal {
         .context("Desktop portal connection timed out")??;
         let mut responses = subscribe(&connection, REQUEST, Some("Response"), None).await?;
         let mut requests = HashMap::new();
-        requests.insert("handle_token", Value::new(token()));
-        requests.insert("session_handle_token", Value::new(token()));
+        requests.insert("handle_token", Variant::new(token()));
+        requests.insert("session_handle_token", Variant::new(token()));
         let created = connection
             .call_method(
                 Some(SERVICE),
@@ -121,13 +124,15 @@ impl Portal {
             subscribe(&connection, SESSION, Some("Closed"), Some(session.as_str())).await?;
         let ownership_rule = MatchRule::builder()
             .msg_type(Type::Signal)
-            .sender("org.freedesktop.DBus")?
-            .path("/org/freedesktop/DBus")?
-            .interface("org.freedesktop.DBus")?
-            .member("NameOwnerChanged")?
-            .add_arg(SERVICE)?
-            .build();
-        let ownership = MessageStream::for_match_rule(ownership_rule, &connection, Some(8)).await?;
+            .sender("org.freedesktop.DBus")
+            .path("/org/freedesktop/DBus")
+            .interface("org.freedesktop.DBus")
+            .member("NameOwnerChanged")
+            .add_arg(SERVICE)
+            .build()?;
+        let ownership =
+            MessageStream::for_match_rule(ownership_rule, &connection, NonZeroUsize::new(8))
+                .await?;
         let mut portal = Self {
             connection,
             session,
@@ -153,16 +158,19 @@ impl Portal {
             .iter()
             .map(|registration| {
                 let options = HashMap::from([
-                    ("description", Value::new(registration.description.as_str())),
+                    (
+                        "description",
+                        Variant::new(registration.description.as_str()),
+                    ),
                     (
                         "preferred_trigger",
-                        Value::new(registration.shortcut.portal_trigger()),
+                        Variant::new(registration.shortcut.portal_trigger()),
                     ),
                 ]);
                 (registration.id.as_str(), options)
             })
             .collect();
-        let options = HashMap::from([("handle_token", Value::new(token()))]);
+        let options = HashMap::from([("handle_token", Variant::new(token()))]);
         let request = self
             .connection
             .call_method(
@@ -270,15 +278,15 @@ async fn subscribe(
 ) -> Result<MessageStream> {
     let mut builder = MatchRule::builder()
         .msg_type(Type::Signal)
-        .sender(SERVICE)?
-        .interface(interface)?;
+        .sender(SERVICE)
+        .interface(interface);
     if let Some(member) = member {
-        builder = builder.member(member)?;
+        builder = builder.member(member);
     }
     if let Some(path) = path {
-        builder = builder.path(path)?;
+        builder = builder.path(path);
     }
-    Ok(MessageStream::for_match_rule(builder.build(), connection, Some(128)).await?)
+    Ok(MessageStream::for_match_rule(builder.build()?, connection, NonZeroUsize::new(128)).await?)
 }
 
 async fn receive_response(
@@ -316,10 +324,10 @@ fn session_handle(response: &Properties) -> Result<OwnedObjectPath> {
     if let Ok(path) = <&str>::try_from(value) {
         return Ok(OwnedObjectPath::try_from(path)?);
     }
-    let path = <&zbus::zvariant::ObjectPath<'_>>::try_from(value)?;
+    let path = <&ObjectPath<'_>>::try_from(value)?;
     Ok(OwnedObjectPath::try_from(path.as_str())?)
 }
 
-fn shortcuts_from_value(value: &OwnedValue) -> Result<ShortcutList> {
+fn shortcuts_from_value(value: &OwnedVariant) -> Result<ShortcutList> {
     Ok(ShortcutList::try_from(value.try_clone()?)?)
 }

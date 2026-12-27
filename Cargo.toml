@@ -18,4 +18,7 @@ tokio = { version = "1", features = ["macros", "rt", "process", "signal", "time"
 uuid = { version = "1", features = ["v4"] }
 x11rb = { version = "0.14", features = ["xkb"] }
 xkeysym = "0.2"
-zbus = { version = "5.17", default-features = false, features = ["tokio"] }
+zbus = { version = "6.9.0", default-features = false, features = ["proxy", "tokio"] }
+
+[dev-dependencies]
+zbus = { version = "6.9.0", default-features = false, features = ["service"] }
